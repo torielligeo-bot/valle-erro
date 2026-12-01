@@ -2,6 +2,7 @@ name: Controllo stazioni
 
 on:
   schedule:
+    # Ogni 5 minuti (GitHub può ritardare i giri pianificati nei momenti di carico)
     - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
