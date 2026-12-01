@@ -141,12 +141,17 @@ export function fmt(v) {
 // ---------- Download ----------
 
 export async function scaricaStazione(id, timeoutMs = 15000) {
+  return scaricaMeteo3r(`misure/misure_${id}.json`, timeoutMs);
+}
+
+/** Scarica un file JSON da Meteo 3R, provando i due server. */
+export async function scaricaMeteo3r(percorso, timeoutMs = 15000) {
   let ultimoErrore;
   for (const host of HOSTS) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      const r = await fetch(`${host}misure/misure_${id}.json`, {
+      const r = await fetch(`${host}${percorso}`, {
         signal: ctrl.signal,
         headers: { 'User-Agent': 'ValleErro-allerta (AVOPC Acqui Terme)' },
       });
@@ -294,5 +299,110 @@ export function datiComunicazione(id, msg) {
     body: String(msg.body || '').slice(0, MAX_TESTO_COMUNICAZIONE),
     urgent: msg.urgent ? '1' : '0', confirm: msg.confirm ? '1' : '0',
     from: String(msg.byName || '').slice(0, 80), createdAt: String(msg.createdAt || ''),
+  };
+}
+
+// ---------- Allerte regionali (bollettini di Piemonte e Liguria, letti da Meteo 3R) ----------
+
+export const NOMI_COLORE = ['VERDE', 'GIALLA', 'ARANCIONE', 'ROSSA'];
+export const RISCHI_ALLERTA = { IDRO: 'idrogeologica', IDRA: 'idraulica', TEMP: 'temporali', NEVE: 'neve', VALA: 'valanghe' };
+
+/** V/G/A/R (o il nome per esteso) -> 0..3. Bianco, vuoto o sconosciuto -> null. */
+export function codiceColore(x) {
+  const t = String(x ?? '').trim().toUpperCase();
+  if (!t) return null;
+  const c = { V: 0, G: 1, A: 2, R: 3 }[t[0]];
+  if (c === undefined) return null;
+  if (t.length > 1 && !/^(VERD|GIALL|ARANC|ROSS)/.test(t)) return null; // per esempio "BIANCO" non conta
+  return c;
+}
+
+/** Data italiana YYYY-MM-DD di un istante. */
+export function dataRoma(ms) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date(ms));
+}
+
+/**
+ * Riassume il file di allerta di un'area (Piem-G a periodi giornalieri, Lig-D ora per ora)
+ * in un elenco di giorni, da oggi in avanti: colore massimo, colore per rischio e, se oltre il verde, le ore.
+ */
+export function riassumiAllerta(file, oggi) {
+  const giorni = new Map();
+  for (const p of file?.ALLERTE || []) {
+    const [data, oraI] = String(p.DATA_I || '').split(' ');
+    if (!data || data < oggi) continue;
+    const [dataF, oraFine] = String(p.DATA_F || '').split(' ');
+    const oraF = dataF && dataF > data ? '24' : oraFine; // "2026-12-03 00" chiude il giorno 2 alle 24
+    const g = giorni.get(data) || { data, max: 0, rischi: {}, dalle: null, alle: null };
+    let maxPeriodo = 0;
+    for (const k of Object.keys(RISCHI_ALLERTA)) {
+      const c = codiceColore(p[k]);
+      if (c == null) continue;
+      g.rischi[k] = Math.max(g.rischi[k] ?? 0, c);
+      maxPeriodo = Math.max(maxPeriodo, c);
+    }
+    maxPeriodo = Math.max(maxPeriodo, codiceColore(p.MAX) ?? 0);
+    if (maxPeriodo > 0) {
+      if (g.dalle == null || oraI < g.dalle) g.dalle = oraI;
+      if (g.alle == null || oraF > g.alle) g.alle = oraF;
+    }
+    g.max = Math.max(g.max, maxPeriodo);
+    giorni.set(data, g);
+  }
+  const elenco = [...giorni.values()].sort((a, b) => a.data.localeCompare(b.data));
+  return {
+    area: file?.AREA || '', emissione: String(file?.DATA_E || ''), giorni: elenco,
+    max: elenco.reduce((m, g) => Math.max(m, g.max), 0),
+  };
+}
+
+function chiaveGiorno(g) {
+  return [g.max, Object.keys(g.rischi || {}).sort().map((k) => k + g.rischi[k]).join(','), g.max ? `${g.dalle}-${g.alle}` : ''].join('|');
+}
+
+/**
+ * 'nuova' se per un giorno ancora valido c'è un colore oltre il verde nuovo o diverso (colore, rischi od orari),
+ * 'fine' se ora è tutto verde e prima no, altrimenti null.
+ * Il confronto è giorno per giorno: quando a mezzanotte un giorno esce dal bollettino non riparte l'avviso.
+ */
+export function decidiAvvisoAllerta(prec, r) {
+  const vecchi = new Map((prec?.giorni || []).map((g) => [g.data, chiaveGiorno(g)]));
+  if (r.giorni.some((g) => g.max > 0 && vecchi.get(g.data) !== chiaveGiorno(g))) return 'nuova';
+  if (r.max === 0 && (prec?.max ?? 0) > 0) return 'fine';
+  return null;
+}
+
+function etichettaGiorno(data, oggi) {
+  const domani = dataRoma(Date.parse(`${oggi}T12:00:00Z`) + 86400000);
+  const [, m, d] = data.split('-');
+  return data === oggi ? `Oggi ${d}/${m}` : data === domani ? `Domani ${d}/${m}` : `${d}/${m}`;
+}
+
+function formatEmissione(e) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(e);
+  return m ? `${m[3]}/${m[2]} alle ${m[4]}:${m[5]}` : '';
+}
+
+/** Titolo e testo della comunicazione automatica. */
+export function testoAllerta(azione, r, zona, oggi) {
+  const em = formatEmissione(r.emissione);
+  const fonte = `Fonte: ${zona.ente}${em ? `, bollettino emesso il ${em}` : ''}.`;
+  if (azione === 'fine') {
+    return { title: `Fine allerta: ${zona.nome}`, body: `Allerta terminata: il bollettino in vigore riporta VERDE (nessuna allerta) per ${zona.nome}.\n${fonte}` };
+  }
+  const righe = r.giorni.map((g) => {
+    let t = `${etichettaGiorno(g.data, oggi)}: ${NOMI_COLORE[g.max]}`;
+    if (g.max > 0) {
+      const ore = g.dalle && g.alle && !(g.dalle === '00' && ['24', '00'].includes(g.alle)) && !(g.dalle === '12' && g.alle === '24' && g.data === oggi)
+        ? ` dalle ${g.dalle} alle ${g.alle}` : '';
+      const quali = Object.entries(g.rischi).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1])
+        .map(([k, c]) => `${RISCHI_ALLERTA[k]} ${NOMI_COLORE[c].toLowerCase()}`);
+      t += `${ore}${quali.length ? ` (${quali.join(', ')})` : ''}`;
+    }
+    return t;
+  });
+  return {
+    title: `Allerta ${NOMI_COLORE[r.max]}: ${zona.nome}`,
+    body: `${righe.join('\n')}\n${fonte}\nSegui le indicazioni del piano comunale di protezione civile.`,
   };
 }

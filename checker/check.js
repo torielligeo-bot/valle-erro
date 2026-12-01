@@ -8,13 +8,19 @@ import {
   LIVELLI, valuta, applicaIsteresi, decidiNotifica, scaricaStazione, formatOra, fmt, csv,
   scaricaDma, letturaDma, aggiornaStorico, cumulata, oreDiStorico, valutaPioggia,
   destinatariComunicazione, datiComunicazione,
+  scaricaMeteo3r, riassumiAllerta, decidiAvvisoAllerta, testoAllerta, dataRoma, NOMI_COLORE,
 } from './lib.js';
 
-const VERSIONE = '1.2.0';
+const VERSIONE = '1.3.0';
 let datiDma = null; // scaricati una volta per giro, solo se serve
 const SUPER_ADMIN = (process.env.SUPER_ADMIN_EMAIL || 'torielli.geo@gmail.com').toLowerCase();
 const TTL_ALLARME_MS = 6 * 3600 * 1000; // chi è senza campo lo riceve appena torna la linea, fino a 6 ore
 const TTL_COMUNICAZIONE_MS = 24 * 3600 * 1000;
+// Zone di allerta dei bollettini regionali che riguardano la valle Erro
+const ZONE_ALLERTA = [
+  { codice: 'Piem-G', nome: 'Piemonte zona G (Belbo e Bormida)', ente: 'ARPA Piemonte' },
+  { codice: 'Lig-D', nome: 'Liguria zona D (bacini padani di ponente)', ente: 'Regione Liguria' },
+];
 
 if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
   console.error('Manca il secret FIREBASE_SERVICE_ACCOUNT');
@@ -51,6 +57,8 @@ async function main() {
 
   await nuoveRegistrazioni(utenti, amministratori);
   await richiesteDaApp(destinatari);
+  // Le allerte regionali diventano comunicazioni automatiche, spedite subito sotto
+  await allerteRegionali();
   // Un problema con le comunicazioni non deve fermare il controllo delle stazioni
   try { await comunicazioni(utenti); } catch (e) { console.error(`Errore nell'invio delle comunicazioni: ${e.message}`); }
   await backupSettimanale(config, utenti);
@@ -199,6 +207,34 @@ async function richiesteDaApp(destinatari) {
       console.log(`Prova di allarme inviata a ${destinatari.length} persone.`);
     }
     await doc.ref.delete();
+  }
+}
+
+// Bollettini di allerta di Piemonte (zona G) e Liguria (zona D): avviso a tutti quando esce
+// un colore oltre il verde o il colore cambia, e quando l'allerta finisce.
+async function allerteRegionali() {
+  const oggi = dataRoma(now);
+  for (const zona of ZONE_ALLERTA) {
+    try {
+      const file = await scaricaMeteo3r(`aree/area_${zona.codice}_allerta.json`);
+      const r = riassumiAllerta(file, oggi);
+      if (!r.giorni.length) throw new Error('bollettino senza giorni validi');
+      const ref = db.doc(`allerte/${zona.codice}`);
+      const prec = (await ref.get()).data();
+      const azione = decidiAvvisoAllerta(prec, r);
+      if (azione) {
+        const { title, body } = testoAllerta(azione, r, zona, oggi);
+        await db.collection('messages').add({
+          title, body, to: ['*'], confirm: azione === 'nuova', urgent: azione === 'nuova' && r.max >= 2,
+          by: 'sistema', byName: 'Allerta automatica', createdAt: Date.now(), status: 'pending',
+          auto: true, zona: zona.codice, colore: NOMI_COLORE[r.max],
+        });
+        console.log(`Allerta ${zona.codice}: ${azione === 'fine' ? 'fine allerta' : NOMI_COLORE[r.max]}, avviso in partenza.`);
+      }
+      await ref.set({ area: zona.codice, nome: zona.nome, max: r.max, colore: NOMI_COLORE[r.max], giorni: r.giorni, emissione: r.emissione, updated: now });
+    } catch (e) {
+      console.error(`Allerta ${zona.codice} non letta: ${e.message}`);
+    }
   }
 }
 

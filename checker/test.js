@@ -1,6 +1,7 @@
 // Prove della logica senza Firebase: node test.js
 import assert from 'node:assert/strict';
-import { oraRomaMs, valuta, applicaIsteresi, decidiNotifica, serie, csv, oraDmaMs, aggiornaStorico, cumulata, oreDiStorico, letturaDma, valutaPioggia, destinatariComunicazione, datiComunicazione } from './lib.js';
+import { oraRomaMs, valuta, applicaIsteresi, decidiNotifica, serie, csv, oraDmaMs, aggiornaStorico, cumulata, oreDiStorico, letturaDma, valutaPioggia, destinatariComunicazione, datiComunicazione,
+  codiceColore, riassumiAllerta, decidiAvvisoAllerta, testoAllerta, dataRoma } from './lib.js';
 import { STAZIONI_DEFAULT } from './stazioni-default.js';
 
 // Orari italiani: inverno +1, estate +2
@@ -97,5 +98,55 @@ const dm = datiComunicazione('m1', { title: 'Riunione', body: 'x'.repeat(5000), 
 assert.equal(dm.type, 'message'); assert.equal(dm.urgent, '1'); assert.equal(dm.confirm, '0');
 assert.equal(dm.body.length, 1500); assert.equal(dm.createdAt, '5');
 assert.ok(Object.values(dm).every((v) => typeof v === 'string'));
+
+// ---------- Allerte regionali ----------
+assert.equal(codiceColore('V'), 0); assert.equal(codiceColore('G'), 1); assert.equal(codiceColore('A'), 2);
+assert.equal(codiceColore('R'), 3); assert.equal(codiceColore('GIALLA'), 1); assert.equal(codiceColore('B'), null);
+assert.equal(codiceColore(''), null); assert.equal(codiceColore('BIANCO'), null);
+assert.equal(dataRoma(Date.parse('2026-12-01T23:30:00Z')), '2026-12-02'); // mezzanotte italiana
+
+const zonaG = { codice: 'Piem-G', nome: 'Piemonte zona G (Belbo e Bormida)', ente: 'ARPA Piemonte' };
+const piem = (oggi, domani) => ({ AREA: 'Piem-G', DATA_E: '2026-12-01T13:05:00', ALLERTE: [
+  { IDRA: 'V', IDRO: oggi, TEMP: 'V', NEVE: 'V', VALA: 'B', MAX: oggi, DATA_I: '2026-12-01 12', DATA_F: '2026-12-01 24' },
+  { IDRA: domani, IDRO: domani, TEMP: domani === 'V' ? 'V' : 'G', NEVE: 'V', VALA: 'B', MAX: domani, DATA_I: '2026-12-02 00', DATA_F: '2026-12-02 24' }] });
+
+// Tutto verde al primo giro: nessun avviso
+let ra = riassumiAllerta(piem('V', 'V'), '2026-12-01');
+assert.equal(ra.max, 0); assert.equal(decidiAvvisoAllerta(undefined, ra), null);
+// Esce la gialla per oggi e l'arancione per domani: avviso
+const verde = ra;
+ra = riassumiAllerta(piem('G', 'A'), '2026-12-01');
+assert.equal(ra.max, 2); assert.equal(ra.giorni[0].max, 1); assert.equal(ra.giorni[1].rischi.IDRA, 2);
+assert.equal(decidiAvvisoAllerta(verde, ra), 'nuova');
+let tx = testoAllerta('nuova', ra, zonaG, '2026-12-01');
+assert.equal(tx.title, 'Allerta ARANCIONE: Piemonte zona G (Belbo e Bormida)');
+assert.match(tx.body, /^Oggi 01\/12: GIALLA \(idrogeologica gialla\)\nDomani 02\/12: ARANCIONE \(idrogeologica arancione, idraulica arancione, temporali gialla\)/);
+assert.match(tx.body, /bollettino emesso il 01\/12 alle 13:05/);
+// Stesso bollettino al giro dopo: niente
+assert.equal(decidiAvvisoAllerta(ra, riassumiAllerta(piem('G', 'A'), '2026-12-01')), null);
+// A mezzanotte esce "oggi": il giorno 2 è uguale, nessun nuovo avviso
+const dopoMezzanotte = riassumiAllerta(piem('G', 'A'), '2026-12-02');
+assert.equal(dopoMezzanotte.giorni.length, 1);
+assert.equal(decidiAvvisoAllerta(ra, dopoMezzanotte), null);
+// Il colore scende da arancione a giallo: avviso (cambio di colore)
+assert.equal(decidiAvvisoAllerta(ra, riassumiAllerta(piem('G', 'G'), '2026-12-01')), 'nuova');
+// Torna tutto verde: fine allerta, poi più niente
+assert.equal(decidiAvvisoAllerta(ra, verde), 'fine');
+assert.match(testoAllerta('fine', verde, zonaG, '2026-12-01').title, /^Fine allerta/);
+assert.equal(decidiAvvisoAllerta(verde, verde), null);
+
+// Liguria ora per ora: gialla dalle 14 a fine giornata
+const ore = [];
+for (let h = 0; h < 48; h++) {
+  const d = h < 24 ? '2026-12-01' : '2026-12-02'; const hh = String(h % 24).padStart(2, '0');
+  const fineD = h === 23 ? '2026-12-02' : h === 47 ? '2026-12-03' : d; const fh = String((h + 1) % 24).padStart(2, '0');
+  const c = h >= 14 && h < 24 ? 'G' : 'V';
+  ore.push({ IDRO: c, IDRA: 'V', TEMP: c, NEVE: 'V', VALA: '', MAX: c, DATA_I: `${d} ${hh}`, DATA_F: `${fineD} ${fh}` });
+}
+const lig = riassumiAllerta({ AREA: 'Lig-D', DATA_E: '2026-12-01 10:52:00+01:00', ALLERTE: ore }, '2026-12-01');
+assert.equal(lig.giorni[0].dalle, '14'); assert.equal(lig.giorni[0].alle, '24'); assert.equal(lig.giorni[1].max, 0);
+tx = testoAllerta('nuova', lig, { nome: 'Liguria zona D', ente: 'Regione Liguria' }, '2026-12-01');
+assert.match(tx.body, /^Oggi 01\/12: GIALLA dalle 14 alle 24 \(idrogeologica gialla, temporali gialla\)\nDomani 02\/12: VERDE/);
+assert.match(tx.body, /emesso il 01\/12 alle 10:52/);
 
 console.log('Tutte le prove sono passate.');

@@ -70,6 +70,12 @@ service cloud.firestore {
       }
     }
 
+    // Ultimo bollettino di allerta letto per zona (Piem-G, Lig-D): lo scrive solo il servizio
+    match /allerte/{zona} {
+      allow read: if approved();
+      allow write: if false;
+    }
+
     match /requests/{id} {
       allow read, create: if isAdmin();
     }
