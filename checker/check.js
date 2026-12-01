@@ -7,12 +7,14 @@ import { STAZIONI_DEFAULT, rete, fonte } from './stazioni-default.js';
 import {
   LIVELLI, valuta, applicaIsteresi, decidiNotifica, scaricaStazione, formatOra, fmt, csv,
   scaricaDma, letturaDma, aggiornaStorico, cumulata, oreDiStorico, valutaPioggia,
+  destinatariComunicazione, datiComunicazione,
 } from './lib.js';
 
-const VERSIONE = '1.1.0';
+const VERSIONE = '1.2.0';
 let datiDma = null; // scaricati una volta per giro, solo se serve
 const SUPER_ADMIN = (process.env.SUPER_ADMIN_EMAIL || 'torielli.geo@gmail.com').toLowerCase();
 const TTL_ALLARME_MS = 6 * 3600 * 1000; // chi è senza campo lo riceve appena torna la linea, fino a 6 ore
+const TTL_COMUNICAZIONE_MS = 24 * 3600 * 1000;
 
 if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
   console.error('Manca il secret FIREBASE_SERVICE_ACCOUNT');
@@ -49,6 +51,8 @@ async function main() {
 
   await nuoveRegistrazioni(utenti, amministratori);
   await richiesteDaApp(destinatari);
+  // Un problema con le comunicazioni non deve fermare il controllo delle stazioni
+  try { await comunicazioni(utenti); } catch (e) { console.error(`Errore nell'invio delle comunicazioni: ${e.message}`); }
   await backupSettimanale(config, utenti);
 
   await db.doc('status/checker').set({
@@ -195,6 +199,24 @@ async function richiesteDaApp(destinatari) {
       console.log(`Prova di allarme inviata a ${destinatari.length} persone.`);
     }
     await doc.ref.delete();
+  }
+}
+
+// Comunicazioni scritte dagli amministratori nell'app: le spedisco al primo giro utile
+async function comunicazioni(utenti) {
+  const snap = await db.collection('messages').where('status', '==', 'pending').get();
+  for (const doc of snap.docs) {
+    const msg = doc.data();
+    // Segno subito "in invio": se il giro si interrompe a metà non la rispedisco due volte
+    await doc.ref.update({ status: 'sending' });
+    const { previsti, raggiungibili } = destinatariComunicazione(msg, utenti);
+    await invia(raggiungibili, datiComunicazione(doc.id, msg), TTL_COMUNICAZIONE_MS);
+    await doc.ref.update({
+      status: 'sent', sentAt: Date.now(), sentTo: raggiungibili.length,
+      recipientUids: previsti.map((u) => u.uid),
+      unreachableUids: previsti.filter((u) => !u.fcmToken).map((u) => u.uid),
+    });
+    console.log(`Comunicazione "${msg.title || ''}" inviata a ${raggiungibili.length} di ${previsti.length} destinatari.`);
   }
 }
 

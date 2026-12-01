@@ -237,6 +237,9 @@ class PannelloGestione(private val a: MainActivity) : Aggiornabile {
         col.aggiungi(a.bottone("Stazioni e soglie") {
             a.startActivity(Intent(a, StationEditActivity::class.java))
         }, 8)
+        col.aggiungi(a.bottone("Comunicazioni agli utenti", Colori.NAVY) {
+            a.startActivity(Intent(a, ComunicazioniActivity::class.java))
+        }, 8)
         col.aggiungi(a.bottone("Invia una prova di allarme a tutti", Colori.ARANCIO) {
             androidx.appcompat.app.AlertDialog.Builder(a)
                 .setTitle("Prova a tutti")

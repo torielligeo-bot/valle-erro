@@ -38,6 +38,14 @@
         <activity android:name=".UsersActivity" android:exported="false" />
         <activity android:name=".AlarmDetailActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />
+        <activity android:name=".ComunicazioniActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ComunicazioneDettaglioActivity" android:exported="false" />
+        <activity
+            android:name=".MessaggioActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
 
         <activity
             android:name=".AlarmActivity"

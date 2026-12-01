@@ -56,6 +56,20 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Comunicazioni degli amministratori: "to" è ['*'] (tutti) oppure l'elenco degli uid scelti.
+    // Le scrive l'amministratore "in attesa", le spedisce il servizio di controllo.
+    match /messages/{id} {
+      allow read: if isAdmin() || (approved() && ('*' in resource.data.to || request.auth.uid in resource.data.to));
+      allow create: if isAdmin() && request.resource.data.status == 'pending'
+        && request.resource.data.by == request.auth.uid;
+      allow update, delete: if isAdmin();
+      // Conferme: ognuno scrive solo la propria (consegnato / letto)
+      match /receipts/{uid} {
+        allow read: if isAdmin() || request.auth.uid == uid;
+        allow write: if approved() && request.auth.uid == uid;
+      }
+    }
+
     match /requests/{id} {
       allow read, create: if isAdmin();
     }

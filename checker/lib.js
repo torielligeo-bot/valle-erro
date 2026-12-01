@@ -269,3 +269,30 @@ export function valutaPioggia(stazione, valori, oraDato, oraMs = Date.now(), not
     muta: oraDato == null || oraMs - oraDato > mutaMin * 60000, motivo: peggiore.motivo || '',
   };
 }
+
+// ---------- Comunicazioni dell'amministratore ----------
+
+export const MAX_TESTO_COMUNICAZIONE = 1500;
+
+/**
+ * A chi va una comunicazione. `to` è ['*'] per tutti gli utenti approvati, oppure l'elenco degli uid scelti.
+ * Restituisce gli utenti previsti (approvati) e, tra questi, quelli raggiungibili (con telefono registrato).
+ * Chi ha spento gli allarmi riceve comunque le comunicazioni: sul telefono quelle urgenti diventano normali.
+ */
+export function destinatariComunicazione(msg, utenti) {
+  const to = Array.isArray(msg?.to) ? msg.to : [];
+  const tutti = to.includes('*');
+  const previsti = utenti.filter((u) => u.status === 'approved' && (tutti || to.includes(u.uid)));
+  return { previsti, raggiungibili: previsti.filter((u) => u.fcmToken) };
+}
+
+/** Dati della notifica push (FCM accetta solo stringhe, massimo 4 KB in tutto). */
+export function datiComunicazione(id, msg) {
+  return {
+    type: 'message', messageId: id,
+    title: String(msg.title || 'Comunicazione').slice(0, 120),
+    body: String(msg.body || '').slice(0, MAX_TESTO_COMUNICAZIONE),
+    urgent: msg.urgent ? '1' : '0', confirm: msg.confirm ? '1' : '0',
+    from: String(msg.byName || '').slice(0, 80), createdAt: String(msg.createdAt || ''),
+  };
+}

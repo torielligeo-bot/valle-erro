@@ -1,6 +1,6 @@
 // Prove della logica senza Firebase: node test.js
 import assert from 'node:assert/strict';
-import { oraRomaMs, valuta, applicaIsteresi, decidiNotifica, serie, csv, oraDmaMs, aggiornaStorico, cumulata, oreDiStorico, letturaDma, valutaPioggia } from './lib.js';
+import { oraRomaMs, valuta, applicaIsteresi, decidiNotifica, serie, csv, oraDmaMs, aggiornaStorico, cumulata, oreDiStorico, letturaDma, valutaPioggia, destinatariComunicazione, datiComunicazione } from './lib.js';
 import { STAZIONI_DEFAULT } from './stazioni-default.js';
 
 // Orari italiani: inverno +1, estate +2
@@ -77,5 +77,25 @@ assert.equal(vp.livello, 1); assert.equal(vp.chiave, 'P_3H'); assert.equal(vp.mu
 let lungo = [];
 for (let i = 0; i < 400; i++) lungo = aggiornaStorico(lungo, h0 + i * 300000, i / 10);
 assert.ok(lungo.length <= 301);
+
+// Comunicazioni: a tutti, a utenti scelti, mai a chi non è approvato
+const ut = [
+  { uid: 'a', status: 'approved', fcmToken: 't1' },
+  { uid: 'b', status: 'approved' },
+  { uid: 'c', status: 'pending', fcmToken: 't3' },
+  { uid: 'd', status: 'rejected', fcmToken: 't4' },
+  { uid: 'e', status: 'approved', fcmToken: 't5', alarmsEnabled: false },
+];
+let dc = destinatariComunicazione({ to: ['*'] }, ut);
+assert.deepEqual(dc.previsti.map((u) => u.uid), ['a', 'b', 'e']);
+assert.deepEqual(dc.raggiungibili.map((u) => u.uid), ['a', 'e']);
+dc = destinatariComunicazione({ to: ['b', 'c', 'e'] }, ut);
+assert.deepEqual(dc.previsti.map((u) => u.uid), ['b', 'e']);
+assert.deepEqual(dc.raggiungibili.map((u) => u.uid), ['e']);
+assert.equal(destinatariComunicazione({}, ut).previsti.length, 0);
+const dm = datiComunicazione('m1', { title: 'Riunione', body: 'x'.repeat(5000), urgent: true, confirm: false, createdAt: 5 });
+assert.equal(dm.type, 'message'); assert.equal(dm.urgent, '1'); assert.equal(dm.confirm, '0');
+assert.equal(dm.body.length, 1500); assert.equal(dm.createdAt, '5');
+assert.ok(Object.values(dm).every((v) => typeof v === 'string'));
 
 console.log('Tutte le prove sono passate.');

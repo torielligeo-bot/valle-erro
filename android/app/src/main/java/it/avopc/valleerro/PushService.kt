@@ -17,6 +17,7 @@ class PushService : FirebaseMessagingService() {
                 // Il servizio manda gli allarmi solo a chi li ha attivi; qui ricontrollo l'impostazione locale
                 if (Preferenze.allarmiAttivi(this) || d["test"] == "1") Allarmi.mostra(this, d)
             }
+            "message" -> Comunicazioni.ricevuta(this, d)
             "info" -> Allarmi.info(this, d["title"] ?: "Valle Erro", d["body"] ?: "")
             else -> msg.notification?.let { Allarmi.info(this, it.title ?: "Valle Erro", it.body ?: "") }
         }
