@@ -1,0 +1,16 @@
+# Cartella con chiave di firma e password: NON va mai su GitHub
+PRIVATO/
+*.jks
+*.keystore
+google-services.json
+service-account*.json
+
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.idea/
+*.iml
+dem.tif
+ValleErro.zip

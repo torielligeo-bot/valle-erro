@@ -1,0 +1,42 @@
+name: Ricava il perimetro del bacino
+
+on:
+  workflow_dispatch:
+    inputs:
+      lat:
+        description: 'Latitudine del punto di chiusura'
+        default: '44.6450'
+      lon:
+        description: 'Longitudine del punto di chiusura'
+        default: '8.4265'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bacino:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pysheds shapely "numpy<2.3"
+      - name: Calcola il bacino
+        run: python tools/bacino.py --lat ${{ inputs.lat }} --lon ${{ inputs.lon }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bacino_erro
+          path: android/app/src/main/assets/bacino_erro.geojson
+      - name: Salva nel repository e ricompila l'app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "valle-erro-bot"
+          git config user.email "valle-erro-bot@users.noreply.github.com"
+          git add android/app/src/main/assets/bacino_erro.geojson
+          git commit -m "Perimetro del bacino dell'Erro" || echo "Nessun cambiamento"
+          git push
+          gh workflow run compila-apk.yml

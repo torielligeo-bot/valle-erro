@@ -1,0 +1,16 @@
+{
+  "name": "valle-erro-controllo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Controllo soglie idrometri e pluviometri della valle Erro, con notifiche push",
+  "scripts": {
+    "start": "node check.js",
+    "test": "node test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "nodemailer": "^6.9.16"
+  }
+}

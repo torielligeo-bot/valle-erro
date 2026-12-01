@@ -1,0 +1,43 @@
+name: Controllo stazioni
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Invia subito il backup per email'
+        type: boolean
+        default: false
+
+concurrency:
+  group: controllo-stazioni
+  cancel-in-progress: false
+
+jobs:
+  controllo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: checker/package-lock.json
+      - name: Installa
+        working-directory: checker
+        run: npm ci --no-audit --no-fund
+      - name: Prove della logica
+        working-directory: checker
+        run: node test.js
+      - name: Controlla stazioni e invia avvisi
+        working-directory: checker
+        run: node check.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPER_ADMIN_EMAIL: ${{ vars.SUPER_ADMIN_EMAIL }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          BACKUP_TO: ${{ vars.BACKUP_TO }}
+          FORCE_BACKUP: ${{ inputs.backup }}

@@ -1,0 +1,63 @@
+rules_version = '2';
+// Regole di sicurezza per l'app Valle Erro.
+// Da incollare in Firebase console > Firestore Database > Regole.
+// Se cambi l'email dell'amministratore principale, cambiala anche qui (tutto minuscolo).
+
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function superAdmin() {
+      return signedIn() && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'torielli.geo@gmail.com';
+    }
+    function hasProfile() { return exists(/databases/$(db)/documents/users/$(request.auth.uid)); }
+    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function approved() { return superAdmin() || (signedIn() && hasProfile() && me().status == 'approved'); }
+    function isAdmin() { return superAdmin() || (approved() && me().role == 'admin'); }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Chi si registra entra "in attesa" come utente normale; l'amministratore principale entra già approvato
+      allow create: if signedIn() && request.auth.uid == uid && (
+        superAdmin() ||
+        (request.resource.data.status == 'pending' && request.resource.data.role == 'user')
+      );
+      // L'utente può cambiare solo questi campi del proprio profilo
+      allow update: if isAdmin() || (
+        signedIn() && request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['alarmsEnabled', 'fcmToken', 'lastSeen', 'appVersion'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /stations/{id} {
+      allow read: if approved();
+      allow write: if isAdmin();
+    }
+
+    match /alarms/{id} {
+      allow read: if approved();
+      allow write: if isAdmin();
+      match /acks/{uid} {
+        allow read: if approved();
+        allow write: if approved() && request.auth.uid == uid;
+      }
+    }
+
+    match /status/{id} {
+      allow read: if approved();
+      allow write: if false;
+    }
+
+    match /config/{id} {
+      allow read: if approved();
+      allow write: if isAdmin();
+    }
+
+    match /requests/{id} {
+      allow read, create: if isAdmin();
+    }
+  }
+}

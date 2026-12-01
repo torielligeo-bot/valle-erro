@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy">#1F3864</color>
+    <color name="blu">#2E75B6</color>
+    <color name="sfondo">#F3F5F9</color>
+    <color name="icona_sfondo">#1F3864</color>
+
+    <style name="Theme.ValleErro" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/navy</item>
+        <item name="colorPrimaryVariant">@color/navy</item>
+        <item name="colorSecondary">@color/blu</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:statusBarColor">@color/navy</item>
+        <item name="android:windowBackground">@color/sfondo</item>
+    </style>
+</resources>
